@@ -219,6 +219,13 @@ uint8_t bimask[4] = { 0x01, 0x02, 0x04, 0x10 };
 uint8_t bomask[4] = { 0x01, 0x02, 0x04, 0x08 };
 int8_t scroll_sum = 0;
 
+/* true: middle button = scroll/middle click, red = back
+ * false: red button = scroll/back, middle = middle click */
+bool scroll_with_middle = true;
+bool scroll_btn_moved = false;
+uint16_t scroll_move_accum = 0;
+const uint16_t SCROLL_THRESHOLD = 4;
+
 bool stream_mode = true;
 bool internal_scrolling = true; // handle scroll button internally
 
@@ -742,8 +749,18 @@ void loop()
     }
 
     uint8_t btn = map_buttons(mstat, xtrabutton);
-    bool redbutton = btn & bimask[3];
-    if (internal_scrolling && redbutton) { /* translate y scroll into wheel-scroll */
+    uint8_t scroll_idx = scroll_with_middle ? 2 : 3;
+    bool redbutton = btn & bimask[scroll_idx];
+    if (redbutton && !buttons[scroll_idx]) {
+      scroll_btn_moved = false;
+      scroll_move_accum = 0;
+    }
+    if (internal_scrolling && redbutton && !scroll_btn_moved) {
+      scroll_move_accum += abs((int)mx) + abs((int)my);
+      if (scroll_move_accum >= SCROLL_THRESHOLD)
+        scroll_btn_moved = true;
+    }
+    if (internal_scrolling && redbutton && scroll_btn_moved) { /* translate y scroll into wheel-scroll */
 #ifdef MY_HIDMOUSE
       int8_t scroll = my;
       int8_t hscroll = mx;
@@ -768,7 +785,7 @@ void loop()
           hscroll = 0;
         move(0, 0, scroll, hscroll);
       }
-    } else {
+    } else if (!(internal_scrolling && redbutton)) {
       /* -my to get the direction right... */
       if (mx != 0 || my != 0) {
         move(mx, -my, 0);
@@ -792,11 +809,20 @@ void loop()
 
     /* handle normal buttons */
     for (uint8_t i = 0; i < sizeof(buttons); i++) {
-      if (internal_scrolling && i == 3)
-        continue;
+      // if (internal_scrolling && i == 2)
+      //   continue;
       bool button = btn & bimask[i];
-      if (redbutton && i == 2 && button && buttons[i] != button) {
+      if (redbutton && i == scroll_idx && button && buttons[i] != button) {
         jiggletimer.expire();
+        //continue;
+      }
+      if (internal_scrolling && i == scroll_idx) {
+        if (buttons[i] && !button && !scroll_btn_moved) {
+          Mouse.press(bomask[i]);
+          delay(10);
+          Mouse.release(bomask[i]);
+        }
+        buttons[i] = button;
         continue;
       }
       if (!buttons[i] && button)
@@ -819,3 +845,4 @@ void loop()
     }
   }
 }
+
